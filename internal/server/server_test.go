@@ -154,6 +154,57 @@ func TestFlow(t *testing.T) {
 	if got := funcs["agentvars"].(func(string) [][2]string)("AI_AGENT=claude CLAUDE_CODE_SESSION_ID=6e67-a2 X=a b"); len(got) != 3 || got[1] != [2]string{"CLAUDE_CODE_SESSION_ID", "6e67-a2"} || got[2][1] != "a b" {
 		t.Fatalf("agentvars: %q", got)
 	}
+	get := func(path string) string {
+		t.Helper()
+		r, err := web.Get(ts.URL + path)
+		if err != nil || r.StatusCode != 200 {
+			t.Fatalf("GET %s: %v %v", path, err, r)
+		}
+		b, _ := io.ReadAll(r.Body)
+		return string(b)
+	}
+	// token search: text fields case-insensitively, secret values only from minValueSearch characters
+	for q, want := range map[string][]string{
+		"ZABBIX":    {"zabbix-acme"},
+		"api":       {"zabbix-acme"},
+		"home-sec":  {"ha"},
+		"sho":       nil, // too short to match the value "short"
+		"short":     {"prod-db"},
+		"no-such-x": nil,
+	} {
+		b := get("/tokens?q=" + url.QueryEscape(q))
+		for _, name := range []string{"zabbix-acme", "prod-db", "ha"} {
+			if has := strings.Contains(b, `">`+name+`</a>`); has != (len(want) > 0 && want[0] == name) {
+				t.Errorf("search %q: token %s listed=%v", q, name, has)
+			}
+		}
+	}
+	if b := get("/tokens?scope=home&q=short"); strings.Contains(b, `">prod-db</a>`) {
+		t.Error("search ignored the scope")
+	}
+	// events are paged server-side
+	for i := 0; i < 2*eventsPerPage+5; i++ {
+		s.db.logEvent(Event{Kind: "use", Token: "paged", Reason: "bulk"})
+	}
+	if b := get("/events?token=paged"); !strings.Contains(b, "1–50 of 105") || !strings.Contains(b, `href="/events?p=2&amp;token=paged"`) {
+		t.Fatal("events page 1 has no pager")
+	}
+	if b := get("/events?token=paged&p=3"); !strings.Contains(b, "101–105 of 105") || strings.Count(b, "<td class=\"time\">") != 5 {
+		t.Fatal("events page 3 wrong")
+	}
+	if b := get("/events?token=age&scope=&host="); !strings.Contains(b, "of 105") {
+		t.Fatal("partial token name finds nothing")
+	}
+	s.db.logEvent(Event{Kind: "use", Token: "paged-x", Host: "testhost-2"})
+	if b := get("/events?token=paged"); !strings.Contains(b, "of 105") {
+		t.Fatal("exact token name also matched a longer name")
+	}
+	if b := get("/events?host=testhost-2"); !strings.Contains(b, "1–1 of 1") || !strings.Contains(b, "<option selected>testhost-2</option>") {
+		t.Fatal("host dropdown filter")
+	}
+	if b := get("/events?token=paged&p=99"); !strings.Contains(b, "101–105 of 105") {
+		t.Fatal("page past the end not clamped")
+	}
 	s.db.logEvent(Event{Kind: "use", Token: "old", TS: time.Now().AddDate(0, 0, -40)})
 	form("/settings/retention", url.Values{"event_retention_days": {"30"}})
 	if evs, _ := s.db.events(EventFilter{Token: "old"}); len(evs) != 0 {

@@ -1,12 +1,14 @@
 {{define "content"}}<header class="head"><h1>Tokens</h1><a class="btn primary" href="/tokens/new{{if .Scope}}?scope={{.Scope}}{{end}}">Add token</a></header>
-<nav class="seg" aria-label="Filter by scope"><a href="/tokens" {{if not .Scope}}aria-current="page"{{end}}>All</a>{{range .Scopes}}<a href="/tokens?scope={{.Name}}" {{if eq $.Scope .Name}}aria-current="page"{{end}}><i class="hole {{sc .Name}}"></i>{{.Name}}<span class="n">{{.Tokens}}</span></a>{{end}}</nav>
-{{if .Tokens}}<div class="tablewrap"><table class="tokens"><thead><tr><th>Token</th><th>What it is</th><th>Secret</th><th>Last used</th><th>Expires</th></tr></thead><tbody>
+<div class="filterbar"><nav class="seg" id="scopenav" aria-label="Filter by scope"><a href="/tokens{{with .Q}}?q={{.}}{{end}}" {{if not .Scope}}aria-current="page"{{end}}>All</a>{{range .Scopes}}<a href="/tokens?scope={{.Name}}{{with $.Q}}&amp;q={{.}}{{end}}" {{if eq $.Scope .Name}}aria-current="page"{{end}}><i class="hole {{sc .Name}}"></i>{{.Name}}<span class="n">{{.Tokens}}</span></a>{{end}}</nav>
+<form class="search" method="get" role="search" data-live="#scopenav,#results">{{with .Scope}}<input type="hidden" name="scope" value="{{.}}">{{end}}<input type="search" name="q" value="{{.Q}}" placeholder="Search name, description or secret value" title="Matches name, what it is, when to use, env var and, from 4 characters, the secret value" aria-label="Search tokens" autocomplete="off" spellcheck="false"></form></div>
+<div id="results">{{if .Tokens}}<div class="tablewrap"><table class="tokens"><thead><tr><th>Token</th><th>What it is</th><th>Secret</th><th>Last used</th><th>Expires</th></tr></thead><tbody>
 {{range .Tokens}}<tr class="{{sc .Scope}}">
-<td class="tok"><div class="meta"><a class="name" href="/tokens/{{.ID}}" title="Scope: {{.Scope}}">{{.Name}}</a>{{if .NeedsApproval}}<span class="kind warn" title="Each use needs your approval">approval</span>{{end}}</div>
+<td class="tok"><div class="meta"><a class="name" href="/tokens/{{.ID}}" title="Scope: {{.Scope}}">{{.Name}}</a>{{if .NeedsApproval}}<span class="kind warn" title="Each use needs your approval">approval</span>{{end}}{{if index $.ValueHits .ID}}<span class="kind ok" title="The search matched the secret value">value match</span>{{end}}</div>
 <code class="env">${{.EnvName}}</code></td>
 <td class="desc">{{.Description}}{{with .Usage}}<div class="sub">{{.}}</div>{{end}}</td>
 <td><div class="slot"><code id="v{{.ID}}">{{.Masked}}</code><button class="small" data-reveal="{{.ID}}">Show</button><button class="small" data-copy="{{.ID}}">Copy</button></div></td>
 <td class="when" data-label="Last used">{{ago .LastUsedAt}}<a class="sub" href="/events?token={{.Name}}">Events</a></td>
 <td class="when" data-label="Expires">{{with date .ExpiresAt}}{{.}}{{else}}<span class="sub">never</span>{{end}}{{if .Expired}} <span class="kind err">expired</span>{{end}}<div class="sub">Added {{date .CreatedAt}}</div></td>
 </tr>{{end}}</tbody></table></div>
-{{else}}<div class="empty-state"><p>{{if .Scope}}No tokens in <b>{{.Scope}}</b> yet.{{else}}No tokens yet.{{end}} Add one, then run <code>tok login</code> on the machine where your agents work.</p><a class="btn primary" href="/tokens/new{{if .Scope}}?scope={{.Scope}}{{end}}">Add token</a></div>{{end}}{{end}}
+{{else if .Q}}<div class="empty-state"><p>No tokens{{with .Scope}} in <b>{{.}}</b>{{end}} match <b>{{.Q}}</b>.</p></div>
+{{else}}<div class="empty-state"><p>{{if .Scope}}No tokens in <b>{{.Scope}}</b> yet.{{else}}No tokens yet.{{end}} Add one, then run <code>tok login</code> on the machine where your agents work.</p><a class="btn primary" href="/tokens/new{{if .Scope}}?scope={{.Scope}}{{end}}">Add token</a></div>{{end}}</div>{{end}}

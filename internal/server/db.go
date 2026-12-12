@@ -300,15 +300,28 @@ type EventFilter struct {
 	Q                        string // substring of reason, detail, agent, directory or command
 	LoginID                  int64
 	Limit                    int
+	Offset                   int
 }
 
-func (db *DB) events(f EventFilter) ([]Event, error) {
-	q := `SELECT id, ts, kind, token, scope, login_id, host, reason, cwd, cmd, agent, detail FROM events WHERE 1=1`
+func (f EventFilter) where() (string, []any) {
+	q := ` WHERE 1=1`
 	var args []any
-	for col, v := range map[string]string{"token": f.Token, "scope": f.Scope, "kind": f.Kind, "host": f.Host} {
-		if v != "" {
-			q += ` AND ` + col + `=?`
-			args = append(args, v)
+	if f.Kind != "" {
+		q += ` AND kind=?`
+		args = append(args, f.Kind)
+	}
+	// The token matches as a substring so a partly typed name finds something,
+	// unless some event has exactly that value: then only those match, so the link for
+	// token "gitlab" does not also list "gitlab-admin".
+	if f.Token != "" {
+		q += ` AND (token=? OR (NOT EXISTS (SELECT 1 FROM events WHERE token=?) AND token LIKE ? ESCAPE '\'))`
+		args = append(args, f.Token, f.Token, likePattern(f.Token))
+	}
+	// Scope and host are picked from dropdowns, so they match exactly.
+	for _, c := range []struct{ col, v string }{{"scope", f.Scope}, {"host", f.Host}} {
+		if c.v != "" {
+			q += ` AND ` + c.col + `=?`
+			args = append(args, c.v)
 		}
 	}
 	if len(f.Kinds) > 0 {
@@ -318,7 +331,7 @@ func (db *DB) events(f EventFilter) ([]Event, error) {
 		}
 	}
 	if f.Q != "" {
-		like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Q) + "%"
+		like := likePattern(f.Q)
 		q += ` AND (reason LIKE ? ESCAPE '\' OR detail LIKE ? ESCAPE '\' OR agent LIKE ? ESCAPE '\' OR cwd LIKE ? ESCAPE '\' OR cmd LIKE ? ESCAPE '\')`
 		args = append(args, like, like, like, like, like)
 	}
@@ -326,11 +339,50 @@ func (db *DB) events(f EventFilter) ([]Event, error) {
 		q += ` AND login_id=?`
 		args = append(args, f.LoginID)
 	}
+	return q, args
+}
+
+// likePattern turns s into a LIKE pattern matching it anywhere, with wildcards escaped by \.
+func likePattern(s string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s) + "%"
+}
+
+// eventValues lists the distinct non-empty values of an events column (scope or host) for filter dropdowns.
+func (db *DB) eventValues(col string) ([]string, error) {
+	if col != "scope" && col != "host" {
+		return nil, errors.New("bad column")
+	}
+	rows, err := db.Query(`SELECT DISTINCT ` + col + ` FROM events WHERE ` + col + `!='' ORDER BY ` + col)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// eventCount counts the events matching f, ignoring Limit and Offset.
+func (db *DB) eventCount(f EventFilter) (n int, err error) {
+	w, args := f.where()
+	err = db.QueryRow(`SELECT count(*) FROM events`+w, args...).Scan(&n)
+	return n, err
+}
+
+func (db *DB) events(f EventFilter) ([]Event, error) {
+	w, args := f.where()
+	q := `SELECT id, ts, kind, token, scope, login_id, host, reason, cwd, cmd, agent, detail FROM events` + w
 	if f.Limit == 0 {
 		f.Limit = 500
 	}
-	q += ` ORDER BY id DESC LIMIT ?`
-	args = append(args, f.Limit)
+	q += ` ORDER BY id DESC LIMIT ? OFFSET ?`
+	args = append(args, f.Limit, f.Offset)
 	rows, err := db.Query(q, args...)
 	if err != nil {
 		return nil, err

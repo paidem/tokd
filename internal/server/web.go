@@ -529,6 +529,10 @@ func plural(n int) string {
 	return "s"
 }
 
+// minValueSearch is the shortest query that is also matched against secret values,
+// so a one- or two-letter search does not list every token whose secret happens to contain it.
+const minValueSearch = 4
+
 func (s *Server) pageTokens(w http.ResponseWriter, r *http.Request) {
 	toks, err := s.db.tokens(nil)
 	if err != nil {
@@ -536,17 +540,81 @@ func (s *Server) pageTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := r.URL.Query().Get("scope")
-	if scope != "" {
-		var f []*Token
-		for _, t := range toks {
-			if t.Scope == scope {
-				f = append(f, t)
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	lq := strings.ToLower(q)
+	valueHits := map[int64]bool{}
+	var f []*Token
+	for _, t := range toks {
+		if scope != "" && t.Scope != scope {
+			continue
+		}
+		if q != "" {
+			text := strings.ToLower(t.Name + "\n" + t.Description + "\n" + t.Usage + "\n" + t.EnvName)
+			if !strings.Contains(text, lq) {
+				if len(q) < minValueSearch {
+					continue
+				}
+				// Values are encrypted at rest, so they can only be searched here, after decrypting.
+				if v, err := s.seal.open(t.Name, t.valueEnc); err != nil || !strings.Contains(v, q) {
+					continue
+				}
+				valueHits[t.ID] = true
 			}
 		}
-		toks = f
+		f = append(f, t)
 	}
 	scopes, _ := s.db.scopes()
-	s.render(w, r, "tokens", map[string]any{"Tokens": toks, "Scopes": scopes, "Scope": scope, "Now": time.Now()})
+	s.render(w, r, "tokens", map[string]any{"Tokens": f, "Scopes": scopes, "Scope": scope, "Q": q, "ValueHits": valueHits, "Now": time.Now()})
+}
+
+const eventsPerPage = 50
+
+// pager describes one page of a list; Prev and Next are links that keep the other query parameters.
+type pager struct {
+	Total, From, To int
+	Prev, Next      string
+}
+
+// paginate reads ?p= (1-based) and returns the SQL offset and the pager for total rows.
+func paginate(r *http.Request, total, per int) (int, pager) {
+	p, _ := strconv.Atoi(r.URL.Query().Get("p"))
+	last := max(1, (total+per-1)/per)
+	p = min(max(p, 1), last)
+	link := func(n int) string {
+		v := r.URL.Query()
+		if n == 1 {
+			v.Del("p")
+		} else {
+			v.Set("p", strconv.Itoa(n))
+		}
+		if len(v) == 0 {
+			return r.URL.Path
+		}
+		return r.URL.Path + "?" + v.Encode()
+	}
+	pg := pager{Total: total, From: (p-1)*per + 1, To: min(p*per, total)}
+	if total == 0 {
+		pg.From = 0
+	}
+	if p > 1 {
+		pg.Prev = link(p - 1)
+	}
+	if p < last {
+		pg.Next = link(p + 1)
+	}
+	return (p - 1) * per, pg
+}
+
+// pagedEvents fetches the page of events that ?p= asks for.
+func (s *Server) pagedEvents(r *http.Request, f EventFilter) ([]Event, pager, error) {
+	total, err := s.db.eventCount(f)
+	if err != nil {
+		return nil, pager{}, err
+	}
+	off, pg := paginate(r, total, eventsPerPage)
+	f.Offset, f.Limit = off, eventsPerPage
+	evs, err := s.db.events(f)
+	return evs, pg, err
 }
 
 func (s *Server) pageTokenEdit(w http.ResponseWriter, r *http.Request) {
@@ -565,7 +633,14 @@ func (s *Server) pageTokenEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data["Token"], data["Edit"] = t, true
-		data["Events"], _ = s.db.events(EventFilter{Token: t.Name, Limit: 50})
+		q := r.URL.Query()
+		f := EventFilter{Token: t.Name, Kind: q.Get("kind"), Q: strings.TrimSpace(q.Get("q"))}
+		evs, pg, err := s.pagedEvents(r, f)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		data["Events"], data["Pager"], data["F"] = evs, pg, f
 	}
 	s.render(w, r, "token_edit", data)
 }
@@ -766,12 +841,14 @@ func (s *Server) pageEvents(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := EventFilter{Token: q.Get("token"), Scope: q.Get("scope"), Kind: q.Get("kind"), Host: q.Get("host"), Q: strings.TrimSpace(q.Get("q"))}
 	f.LoginID, _ = strconv.ParseInt(q.Get("login"), 10, 64)
-	evs, err := s.db.events(f)
+	evs, pg, err := s.pagedEvents(r, f)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	s.render(w, r, "events", map[string]any{"Events": evs, "F": f})
+	scopes, _ := s.db.eventValues("scope")
+	hosts, _ := s.db.eventValues("host")
+	s.render(w, r, "events", map[string]any{"Events": evs, "Pager": pg, "F": f, "ScopeOpts": scopes, "HostOpts": hosts})
 }
 
 func (s *Server) pageLogins(w http.ResponseWriter, r *http.Request) {

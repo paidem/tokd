@@ -146,6 +146,37 @@ document.addEventListener('click', ev => {
   input.value = d.toLocaleDateString('sv-SE'); // YYYY-MM-DD in local time
 });
 
+// <form data-live="#a,#b">: typing (debounced) or changing a dropdown asks the server again
+// and swaps in the listed elements from its answer, so filtering and paging stay server-side.
+// Filtering starts again from page 1 because the form has no page field.
+document.querySelectorAll('form[data-live]').forEach(form => {
+  let timer, ctl;
+  form.querySelectorAll('.nojs').forEach(el => el.hidden = true);
+  const run = async () => {
+    const params = new URLSearchParams();
+    for (const [k, v] of new FormData(form)) if (String(v).trim() !== '') params.append(k, v);
+    const url = location.pathname + (params.size ? '?' + params : '');
+    ctl?.abort();
+    ctl = new AbortController();
+    try {
+      const r = await fetch(url, { credentials: 'same-origin', signal: ctl.signal });
+      if (!r.ok) return;
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      for (const sel of form.dataset.live.split(',')) {
+        const cur = document.querySelector(sel), next = doc.querySelector(sel);
+        if (cur && next) cur.replaceWith(next);
+      }
+      history.replaceState(null, '', url);
+      const clear = form.querySelector('[data-clear]');
+      if (clear) clear.hidden = !params.size;
+    } catch (e) { if (e.name !== 'AbortError') console.error(e); }
+  };
+  const later = ms => { clearTimeout(timer); timer = setTimeout(run, ms); };
+  form.addEventListener('input', ev => { if (ev.target.tagName === 'INPUT') later(300); });
+  form.addEventListener('change', ev => { if (ev.target.tagName === 'SELECT') later(0); });
+  form.addEventListener('submit', ev => { ev.preventDefault(); later(0); });
+});
+
 // Context dialogs in event tables; a click on the backdrop closes them.
 document.addEventListener('click', ev => {
   const btn = ev.target.closest('button[data-dialog]');

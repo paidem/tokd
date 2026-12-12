@@ -16,5 +16,8 @@
 </div>
 <label class="check"><input type="checkbox" name="needs_approval" {{if .Token.NeedsApproval}}checked{{end}}><span><b>Each use needs my approval</b><span class="hint">The agent gets a link. You confirm with passkey or password and choose how long this machine may keep using the token: 5, 15 or 60 min.</span></span></label>
 <div class="actions"><button class="primary">{{if .Edit}}Save changes{{else}}Add token{{end}}</button><a class="btn" href="/tokens">Cancel</a></div></form>
-{{if .Edit}}<section class="block"><h2>Recent events</h2>{{template "eventtable" .Events}}</section>
+{{if .Edit}}{{with .Pager}}<section class="block"><h2>Events</h2>
+<form class="toolbar" method="get" role="search" data-live="#results"><select name="kind" aria-label="Event kind">{{template "kindoptions" $.F.Kind}}</select>
+<input type="search" name="q" class="wide-search" value="{{$.F.Q}}" placeholder="Search reason or context" title="Matches reason, agent variables (e.g. a session ID), directory and command" aria-label="Search reason and context"><button class="nojs">Filter</button><a class="btn quiet" href="/tokens/{{$.Token.ID}}" data-clear {{if not (or $.F.Kind $.F.Q)}}hidden{{end}}>Clear</a></form>
+<div id="results">{{template "eventtable" $.Events}}{{template "pager" .}}</div></section>{{end}}
 <form method="post" action="/tokens/{{.Token.ID}}/delete" class="danger-zone" onsubmit="return confirm('Delete {{.Token.Name}}? The event log is kept.')"><div><h2>Delete token</h2><p class="sub">Agents lose access right away. Its events stay in the log.</p></div><button class="danger">Delete {{.Token.Name}}</button></form>{{end}}{{end}}
