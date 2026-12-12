@@ -89,7 +89,40 @@ document.addEventListener('click', async ev => {
   } catch (e) { show(e.message, false); }
 });
 
-// Reveal / copy buttons on the token list.
+// Sortable tables: <table data-sortable="key">, headers <th data-sort="text|num"> holding a button.
+// A cell's data-sort is the value compared (falls back to its text). The choice is remembered per table.
+function sortTable(table, i, dir) {
+  const th = table.tHead.rows[0].cells[i];
+  if (!th || !th.dataset.sort) return;
+  const key = r => { const c = r.cells[i]; return c.dataset.sort ?? c.textContent.trim(); };
+  const cmp = th.dataset.sort === 'num' ? (a, b) => key(a) - key(b)
+    : (a, b) => key(a).localeCompare(key(b), undefined, { numeric: true, sensitivity: 'base' });
+  const body = table.tBodies[0];
+  [...body.rows].sort((a, b) => dir * cmp(a, b)).forEach(r => body.append(r));
+  table.querySelectorAll('th[aria-sort]').forEach(h => h.removeAttribute('aria-sort'));
+  th.setAttribute('aria-sort', dir > 0 ? 'ascending' : 'descending');
+}
+document.addEventListener('click', ev => {
+  const th = ev.target.closest('th[data-sort]');
+  if (!th) return;
+  const table = th.closest('table');
+  const dir = th.getAttribute('aria-sort') === 'ascending' ? -1 : 1;
+  sortTable(table, th.cellIndex, dir);
+  try { localStorage.setItem('sort:' + table.dataset.sortable, th.cellIndex + ':' + dir); } catch (e) {}
+});
+// Applies the remembered sort on load and again when a live filter swaps in a new table.
+function restoreSort() {
+  document.querySelectorAll('table[data-sortable]').forEach(t => {
+    try {
+      const [i, dir] = (localStorage.getItem('sort:' + t.dataset.sortable) || '').split(':').map(Number);
+      if (dir) sortTable(t, i, dir);
+    } catch (e) {}
+  });
+}
+restoreSort();
+document.addEventListener('live:updated', restoreSort);
+
+// Reveal / copy buttons on the token list and the token page.
 document.addEventListener('click', async ev => {
   const btn = ev.target.closest('button[data-reveal]');
   if (!btn) return;
@@ -167,6 +200,7 @@ document.querySelectorAll('form[data-live]').forEach(form => {
         if (cur && next) cur.replaceWith(next);
       }
       history.replaceState(null, '', url);
+      document.dispatchEvent(new Event('live:updated'));
       const clear = form.querySelector('[data-clear]');
       if (clear) clear.hidden = !params.size;
     } catch (e) { if (e.name !== 'AbortError') console.error(e); }

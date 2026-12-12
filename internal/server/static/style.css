@@ -214,6 +214,19 @@ blockquote.reason{max-width:none;margin:18px 0;padding:14px 18px;border-left:3px
 .narrow > .field{margin-top:20px}
 .narrow > .actions .danger{margin-top:-8px}
 @media (max-width:480px){.pw{flex-direction:column}.narrow{margin-top:2vh}}
+/* Approval card: one width on a computer whether or not you're signed in (sidebar or not), full width on a phone. */
+.narrow.approve{width:100%;max-width:600px;margin:6vh auto 0}
+@media (max-width:700px){.narrow.approve{max-width:none;margin-top:0}}
+
+/* Token table: sortable headers, current secret on the edit page */
+th[data-sort]{padding:0}
+.sorter{width:100%;justify-content:flex-start;gap:6px;padding:11px 16px;border:0;border-radius:0;background:none;font:inherit;color:inherit}
+.sorter:hover{background:none;color:var(--ink)}
+.sorter::after{content:"↕";opacity:.35;font-size:12px}
+th[aria-sort=ascending] .sorter::after{content:"↑";opacity:1}
+th[aria-sort=descending] .sorter::after{content:"↓";opacity:1}
+th[aria-sort] .sorter{color:var(--ink)}
+.slot.current{margin-bottom:8px}
 
 /* Install */
 .term{background:var(--term);color:var(--term-fg);font:14px/1.6 var(--mono);padding:14px 18px;border-radius:8px;overflow-x:auto;margin:12px 0}
@@ -339,6 +352,7 @@ body.solo .top .end{display:flex;align-items:center;gap:12px}
 [hidden]{display:none!important}
 .filterbar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 16px;margin-bottom:18px}
 .filterbar .seg{margin-bottom:0}
+.filterbar .navs{display:flex;flex-wrap:wrap;gap:8px 12px}
 .filterbar .search{flex:1 1 18rem;max-width:36rem;display:flex}
 .filterbar .search input{flex:1;height:100%;min-height:40px}
 .pager{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}

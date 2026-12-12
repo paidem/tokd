@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -120,6 +121,18 @@ var funcs = template.FuncMap{
 			return fmt.Sprintf("%d h ago", int(d.Hours()))
 		}
 		return fmt.Sprintf("%d days ago", int(d.Hours()/24))
+	},
+	// unix gives a sortable number for table cells (data-sort); def is used for a nil time.
+	"unix": func(t any, def int64) int64 {
+		switch v := t.(type) {
+		case time.Time:
+			return v.Unix()
+		case *time.Time:
+			if v != nil {
+				return v.Unix()
+			}
+		}
+		return def
 	},
 	"date": func(t any) string {
 		switch v := t.(type) {
@@ -567,8 +580,42 @@ func (s *Server) pageTokens(w http.ResponseWriter, r *http.Request) {
 		}
 		f = append(f, t)
 	}
+	// approval=yes|no narrows further; the counts are taken after the scope filter and the search.
+	approval := r.URL.Query().Get("approval")
+	if approval != "yes" && approval != "no" {
+		approval = ""
+	}
+	var needs, free []*Token
+	for _, t := range f {
+		if t.NeedsApproval {
+			needs = append(needs, t)
+		} else {
+			free = append(free, t)
+		}
+	}
+	all := len(f)
+	switch approval {
+	case "yes":
+		f = needs
+	case "no":
+		f = free
+	}
 	scopes, _ := s.db.scopes()
-	s.render(w, r, "tokens", map[string]any{"Tokens": f, "Scopes": scopes, "Scope": scope, "Q": q, "ValueHits": valueHits, "Now": time.Now()})
+	s.render(w, r, "tokens", map[string]any{"Tokens": f, "Scopes": scopes, "Scope": scope, "Q": q, "ValueHits": valueHits, "Now": time.Now(),
+		"Approval": approval, "CountAll": all, "CountNeeds": len(needs), "CountFree": len(free),
+		// Href links the scope and approval filters, keeping the search text.
+		"Href": func(scope, approval string) string {
+			v := url.Values{}
+			for k, x := range map[string]string{"scope": scope, "approval": approval, "q": q} {
+				if x != "" {
+					v.Set(k, x)
+				}
+			}
+			if len(v) == 0 {
+				return "/tokens"
+			}
+			return "/tokens?" + v.Encode()
+		}})
 }
 
 const eventsPerPage = 50
@@ -663,6 +710,21 @@ func normalizeName(s string) string {
 	return s
 }
 
+// normalizeSecret cleans a value typed into the Secret textarea. Browsers submit textarea
+// line breaks as CRLF, so a pasted SSH/PEM key would come back with \r in every line and
+// tools reject it ("not a key file"). Line endings become LF, trailing ones are dropped,
+// and a multi-line value keeps one final LF because OpenSSH/PEM key parsers need it.
+// A single-line token is returned without any line break, as before.
+func normalizeSecret(v string) string {
+	v = strings.ReplaceAll(v, "\r\n", "\n")
+	v = strings.ReplaceAll(v, "\r", "\n")
+	v = strings.TrimRight(v, "\n")
+	if strings.Contains(v, "\n") {
+		v += "\n"
+	}
+	return v
+}
+
 var validEnv = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
 func (s *Server) doTokenSave(w http.ResponseWriter, r *http.Request) {
@@ -684,8 +746,7 @@ func (s *Server) doTokenSave(w http.ResponseWriter, r *http.Request) {
 		EnvName:       strings.TrimSpace(r.FormValue("env_name")),
 		NeedsApproval: r.FormValue("needs_approval") == "on",
 	}
-	value := r.FormValue("value")
-	value = strings.TrimRight(value, "\r\n")
+	value := normalizeSecret(r.FormValue("value"))
 	var expires *int64
 	if e := r.FormValue("expires_at"); e != "" {
 		tm, err := time.ParseInLocation("2006-01-02", e, time.Local)
