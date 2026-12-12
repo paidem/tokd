@@ -51,6 +51,7 @@ On a server, put it behind HTTPS and set `TOKD_URL` to the exact origin you open
 | `TOKD_DOWNLOADS` | `./dist` (`/downloads` in the image) | client binaries and SKILL.md served at `/dl/` |
 | `TOKD_KEY_FILE` | `$TOKD_DATA/master.key` | 32-byte key, created on first start; compose keeps it in a separate volume |
 | `TZ` | `UTC` | time zone for the web UI |
+| `TOKD_UPDATE_CHECK` | `on` | every 12 h, ask GitHub for the latest release and show it in the web UI; `off` disables |
 
 Back up both the database and the key. Neither is any use without the other.
 

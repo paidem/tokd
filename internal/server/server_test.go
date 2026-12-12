@@ -205,6 +205,28 @@ func TestFlow(t *testing.T) {
 	if b := get("/events?token=paged&p=99"); !strings.Contains(b, "101–105 of 105") {
 		t.Fatal("page past the end not clamped")
 	}
+	// update notice: sidebar and approval page show a newer release, never an older or a dev one
+	Version = "v0.3.5"
+	defer func() { Version = "dev" }()
+	s.setLatest(release{Tag: "v0.4.0", URL: "https://example.com/rel"})
+	if b := get("/tokens"); !strings.Contains(b, "tokd v0.3.5") || !strings.Contains(b, `href="https://example.com/rel"`) {
+		t.Fatal("sidebar has no version or update link")
+	}
+	s.mu.Lock()
+	s.requests["upd"] = &approvalRequest{ID: "upd", Token: "prod-db", Status: "pending", Created: time.Now(), Expires: time.Now().Add(time.Minute)}
+	s.mu.Unlock()
+	if b := get("/approve/upd"); !strings.Contains(b, `class="updatenote"`) {
+		t.Fatal("approval page has no update notice")
+	}
+	for v, want := range map[[2]string]bool{{"v0.4.0", "v0.3.5"}: true, {"v0.3.10", "v0.3.9"}: true, {"v0.3.5", "v0.3.5"}: false, {"v0.3.4", "v0.3.5"}: false, {"v1.0.0", "dev"}: false, {"nightly", "v0.3.5"}: false} {
+		if got := newerVersion(v[0], v[1]); got != want {
+			t.Errorf("newerVersion(%s, %s) = %v", v[0], v[1], got)
+		}
+	}
+	s.setLatest(release{Tag: "v0.3.5"})
+	if b := get("/tokens"); strings.Contains(b, "available") {
+		t.Fatal("update link for the running version")
+	}
 	s.db.logEvent(Event{Kind: "use", Token: "old", TS: time.Now().AddDate(0, 0, -40)})
 	form("/settings/retention", url.Values{"event_retention_days": {"30"}})
 	if evs, _ := s.db.events(EventFilter{Token: "old"}); len(evs) != 0 {

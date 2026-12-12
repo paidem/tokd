@@ -165,6 +165,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, dat
 	data["Page"] = page
 	data["LoggedIn"] = s.hasSession(r)
 	data["URL"] = s.cfg.URL
+	data["Version"] = Version
+	if u := s.update(); u != nil {
+		data["Update"] = u
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := pages[page].ExecuteTemplate(w, "layout", data); err != nil {
 		http.Error(w, err.Error(), 500)

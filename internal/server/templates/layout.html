@@ -17,7 +17,7 @@
 <a href="/settings" {{if eq .Page "settings"}}aria-current="page"{{end}}>Settings</a>
 <a href="/install" {{if eq .Page "install"}}aria-current="page"{{end}}>Install</a>
 </nav>
-<div class="foot">{{template "themeswitch"}}<form method="post" action="/logout" class="out"><button class="quiet">Log out</button></form></div></aside>
+<div class="foot"><p class="ver">tokd {{.Version}}{{with .Update}}<a class="newver" href="{{.URL}}" target="_blank" rel="noopener" title="Release notes">{{.Tag}} available</a>{{end}}</p>{{template "themeswitch"}}<form method="post" action="/logout" class="out"><button class="quiet">Log out</button></form></div></aside>
 {{else}}<header class="top"><a class="brand" href="/" aria-label="tokd">{{template "logo"}}</a><div class="end"><a href="/install" {{if eq .Page "install"}}aria-current="page"{{end}}>Install tok</a>{{template "themeswitch"}}</div></header>{{end}}
 <main>{{template "content" .}}</main></body></html>{{end}}
 
@@ -39,6 +39,8 @@
 {{define "kindoptions"}}<option value="">Any event</option>{{range (list "use" "approval_requested" "approved" "approval_denied" "denied" "login" "login_revoked" "token_added" "token_updated" "token_deleted" "revealed_in_web")}}<option {{if eq . $}}selected{{end}}>{{.}}</option>{{end}}{{end}}
 
 {{define "pager"}}{{if .Total}}<nav class="pager" aria-label="Pages"><span class="sub">{{.From}}–{{.To}} of {{.Total}}</span>{{if or .Prev .Next}}<span class="pages">{{with .Prev}}<a class="btn small" href="{{.}}" rel="prev">Newer</a>{{else}}<span class="btn small" aria-disabled="true">Newer</span>{{end}}{{with .Next}}<a class="btn small" href="{{.}}" rel="next">Older</a>{{else}}<span class="btn small" aria-disabled="true">Older</span>{{end}}</span>{{end}}</nav>{{end}}{{end}}
+
+{{define "updatenote"}}{{with .Update}}<p class="updatenote">tokd <a href="{{.URL}}" target="_blank" rel="noopener">{{.Tag}}</a> is available. This server runs {{$.Version}}.</p>{{end}}{{end}}
 
 {{define "kind"}}<span class="kind {{if eq . "denied" "approval_denied" "web_login_failed" "login_revoked" "token_deleted"}}err{{else if eq . "approval_requested"}}warn{{else if eq . "use" "approved"}}ok{{end}}">{{.}}</span>{{end}}
 

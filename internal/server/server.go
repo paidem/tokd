@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +27,8 @@ type Config struct {
 	DataDir   string
 	KeyFile   string
 	Downloads string // directory with tok binaries and SKILL.md served at /dl/
+	// UpdateCheck asks GitHub for the latest release to show in the web UI.
+	UpdateCheck bool
 }
 
 func ConfigFromEnv() Config {
@@ -34,6 +37,11 @@ func ConfigFromEnv() Config {
 		URL:       strings.TrimRight(env("TOKD_URL", "http://localhost:19191"), "/"),
 		DataDir:   env("TOKD_DATA", "./data"),
 		Downloads: env("TOKD_DOWNLOADS", "./dist"),
+	}
+	switch strings.ToLower(env("TOKD_UPDATE_CHECK", "on")) {
+	case "off", "0", "false", "no":
+	default:
+		c.UpdateCheck = true
 	}
 	c.KeyFile = env("TOKD_KEY_FILE", filepath.Join(c.DataDir, "master.key"))
 	return c
@@ -70,6 +78,7 @@ type Server struct {
 	requests   map[string]*approvalRequest
 	grants     map[grantKey]time.Time
 	failures   []time.Time
+	latest     *release // newer release than Version, from updateCheck
 }
 
 type ceremony struct {
@@ -149,6 +158,9 @@ func New(cfg Config) (*Server, error) {
 
 func (s *Server) ListenAndServe() error {
 	go s.janitor()
+	if s.cfg.UpdateCheck {
+		go s.updateCheck(context.Background())
+	}
 	log.Printf("tokd %s listening on %s, public URL %s", Version, s.cfg.Addr, s.cfg.URL)
 	srv := &http.Server{Addr: s.cfg.Addr, Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
 	return srv.ListenAndServe()

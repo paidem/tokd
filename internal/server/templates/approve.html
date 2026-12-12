@@ -9,4 +9,4 @@
 {{else if .Expired}}<p class="alert err">Expired. The agent has to ask again.</p>
 {{else}}{{if .Req.Reveal}}<p class="alert warn">The agent asked to print this secret, so it ends up in the agent's context and transcript. Approving allows this one reveal only.</p>{{else}}<fieldset class="choice"><legend>Let this machine use it for</legend><div class="seg">{{range $i, $m := .Windows}}<label><input type="radio" name="minutes" value="{{$m}}" {{if eq $i 1}}checked{{end}}><span>{{$m}} min</span></label>{{end}}</div></fieldset>{{end}}
 {{template "authbuttons" (dict "Passkeys" .Passkeys "Verb" "Approve")}}<div class="actions"><button class="danger quiet wide" data-method="deny">Deny</button></div>{{end}}
-<p class="msg" role="status"></p></form>{{end}}{{end}}
+<p class="msg" role="status"></p>{{template "updatenote" .}}</form>{{end}}{{end}}
